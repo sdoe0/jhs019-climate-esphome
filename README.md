@@ -12,17 +12,24 @@ You also need too pull down the `panel_rx_pin' to ground, using a 2K resistor (o
 ## Example configuration
 
 ```yaml
+
 external_components:
   - source: github://sdoe0/jhs019-climate-esphome
+      # type: local
+      # path: components   # path to jhs_climate/
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf        # arduino 
 
 jhs_climate:
-    id: "unique_ID"
-    name: "your friendly name"
-    ac_rx_pin: 1 # data going from the ESP to the AC
-    ac_tx_pin: 3 # data coming from the AC to the ESP
-    panel_tx_pin: 33 # data coming from the control panel to the ESP (needs to be pulled down to ground with a 2K resistor)
-    panel_rx_pin: 32 # data going from the ESP to the control panel
-    water_full_sensor:
-      name: "Water full"
+  name: "Klimagerät"
+  ac_rx_pin: GPIO1
+  ac_tx_pin: GPIO3
+  panel_rx_pin: GPIO33
+  panel_tx_pin: GPIO32
+  water_full_sensor:
+    name: "Wassertank voll"
 ```
 

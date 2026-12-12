@@ -1,11 +1,14 @@
 #include "jhs_packets.h"
+
+#include <cstdio>
 #include <sstream>
-#include <cstring>
-#include <iomanip>
 
 #include "esphome/core/log.h"
 
-static const char *TAG = "JHSClimate";
+namespace esphome {
+namespace JHSClimate {
+
+static const char *const TAG = "JHSClimate";
 
 static char seven_segment_to_char(uint8_t s7)
 {
@@ -98,109 +101,100 @@ static uint8_t char_to_seven_segment(char c)
     }
 }
 
-std::string bytes_to_hex(std::vector<uint8_t> bytes)
-{
-    std::stringstream ss;
-    for (auto b : bytes)
-    {
-        ss << std::hex << std::setfill('0') << std::setw(2) << (int)b;
-    }
-    return ss.str();
+static std::string bytes_to_hex(const uint8_t *data, size_t len) {
+  std::string out;
+  out.reserve(len * 2);
+  char buf[3];
+  for (size_t i = 0; i < len; i++) {
+    snprintf(buf, sizeof(buf), "%02x", data[i]);
+    out += buf;
+  }
+  return out;
 }
 
-std::string JHSAcPacket::to_string()
-{
-    std::stringstream ss;
-    ss << "DISP:";
-    ss << seven_segment_to_char(first_digit);
-    ss << seven_segment_to_char(second_digit);
-    if (this->power)
-        ss << " POWER";
-    if (this->cool)
-        ss << " COOL";
-    if (this->dehum)
-        ss << " DEHUM";
-    if (this->heat)
-        ss << " HEAT";
-    if (this->fan)
-        ss << " FANONLY";
-    if (this->fan_low)
-        ss << " FANLOW";
-    if (this->fan_high)
-        ss << " FANHIGH";
-    if (this->water_full)
-        ss << " WATERFULL";
-    if (this->sleep)
-        ss << " SLEEP";
-    if (this->timer)
-        ss << " TIMER";
-    if (this->beep_amount > 0 && this->beep_length > 0)
-    {
-        ss << " BEEP " << (int)this->beep_amount << " times, " << (int)this->beep_length;
-    }
-    return ss.str();
+static uint8_t calc_checksum(const uint8_t *data, size_t len) {
+  uint8_t checksum = 90;
+  for (size_t i = 0; i < len; i++)
+    checksum += data[i];
+  return checksum;
 }
 
-int JHSAcPacket::get_temp()
-{
-    char d1 = seven_segment_to_char(first_digit);
-    char d2 = seven_segment_to_char(second_digit);
-    if (d1 > '9' || d2 > '9' || d1 < '0' || d2 < '0')
-        return -1;
-    return (d1 - '0') * 10 + (d2 - '0');
+std::string JHSAcPacket::to_string() const {
+  std::stringstream ss;
+  ss << "DISP:";
+  ss << seven_segment_to_char(first_digit);
+  ss << seven_segment_to_char(second_digit);
+  if (this->power)
+    ss << " POWER";
+  if (this->cool)
+    ss << " COOL";
+  if (this->dehum)
+    ss << " DEHUM";
+  if (this->heat)
+    ss << " HEAT";
+  if (this->fan)
+    ss << " FANONLY";
+  if (this->fan_low)
+    ss << " FANLOW";
+  if (this->fan_high)
+    ss << " FANHIGH";
+  if (this->water_full)
+    ss << " WATERFULL";
+  if (this->sleep)
+    ss << " SLEEP";
+  if (this->timer)
+    ss << " TIMER";
+  if (this->beep_amount > 0 && this->beep_length > 0) {
+    ss << " BEEP " << (int) this->beep_amount << " times, " << (int) this->beep_length;
+  }
+  return ss.str();
 }
 
-void JHSAcPacket::set_temp(int temp)
-{
-    if (temp < 0 || temp > 99)
-        return;
-    first_digit = char_to_seven_segment(temp / 10 + '0');
-    second_digit = char_to_seven_segment(temp % 10 + '0');
+int JHSAcPacket::get_temp() const {
+  char d1 = seven_segment_to_char(first_digit);
+  char d2 = seven_segment_to_char(second_digit);
+  if (d1 > '9' || d2 > '9' || d1 < '0' || d2 < '0')
+    return -1;
+  return (d1 - '0') * 10 + (d2 - '0');
 }
 
-void JHSAcPacket::set_display(std::string temp)
-{
-    if (temp.size() != 2)
-        return;
-    first_digit = char_to_seven_segment(temp[0]);
-    second_digit = char_to_seven_segment(temp[1]);
+void JHSAcPacket::set_temp(int temp) {
+  if (temp < 0 || temp > 99)
+    return;
+  first_digit = char_to_seven_segment(temp / 10 + '0');
+  second_digit = char_to_seven_segment(temp % 10 + '0');
 }
 
-esphome::optional<JHSAcPacket> JHSAcPacket::parse(const std::vector<uint8_t> &data)
-{
-
-    if (data.size() != sizeof(JHSAcPacket) + 1)
-    {
-        ESP_LOGE(TAG, "Invalid packet size: %d, should be %d", data.size(), sizeof(JHSAcPacket) + 1);
-        return esphome::optional<JHSAcPacket>();
-    }
-    JHSAcPacket packet;
-    std::memcpy(&packet, data.data(), sizeof(JHSAcPacket));
-    uint8_t checksum = data.back();
-    uint8_t checksum_calculated = 90;
-    for (size_t i = 0; i < data.size() - 1; i++)
-    {
-        checksum_calculated += data[i];
-    }
-    if (checksum != checksum_calculated)
-    {
-        ESP_LOGV(TAG, "JHS AC packet checksum mismatch: %d != %d in packet: %s", checksum, checksum_calculated, bytes_to_hex(data).c_str());
-
-        return esphome::optional<JHSAcPacket>();
-    }
-    return esphome::make_optional(packet);
+void JHSAcPacket::set_display(const std::string &text) {
+  if (text.size() != 2)
+    return;
+  first_digit = char_to_seven_segment(text[0]);
+  second_digit = char_to_seven_segment(text[1]);
 }
 
-std::vector<uint8_t> JHSAcPacket::to_wire_format()
-{
-    std::vector<uint8_t> data;
-    data.resize(sizeof(JHSAcPacket) + 1);
-    std::memcpy(data.data(), &this->addr, sizeof(JHSAcPacket));
-    uint8_t checksum = 90;
-    for (size_t i = 0; i < data.size() - 1; i++)
-    {
-        checksum += data[i];
-    }
-    data.back() = checksum;
-    return data;
+std::optional<JHSAcPacket> JHSAcPacket::parse(const uint8_t *data, size_t len) {
+  if (len != JHS_AC_PACKET_SIZE) {
+    ESP_LOGE(TAG, "Invalid packet size: %u, should be %u", (unsigned) len, (unsigned) JHS_AC_PACKET_SIZE);
+    return std::nullopt;
+  }
+  const uint8_t checksum = data[len - 1];
+  const uint8_t checksum_calculated = calc_checksum(data, len - 1);
+  if (checksum != checksum_calculated) {
+    ESP_LOGV(TAG, "JHS AC packet checksum mismatch: %u != %u in packet: %s", checksum, checksum_calculated,
+             bytes_to_hex(data, len).c_str());
+    return std::nullopt;
+  }
+  JHSAcPacket packet;
+  std::memcpy(static_cast<void *>(&packet), data, sizeof(JHSAcPacket));
+  return packet;
 }
+
+std::vector<uint8_t> JHSAcPacket::to_wire_format() const {
+  std::vector<uint8_t> data(JHS_AC_PACKET_SIZE);
+  std::memcpy(data.data(), static_cast<const void *>(this), sizeof(JHSAcPacket));
+  data.back() = calc_checksum(data.data(), sizeof(JHSAcPacket));
+  return data;
+}
+
+}  // namespace JHSClimate
+}  // namespace esphome
